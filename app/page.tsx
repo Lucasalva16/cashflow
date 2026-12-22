@@ -11,12 +11,12 @@ const money=(n:number,c:Currency)=>new Intl.NumberFormat('es-AR',{style:'currenc
 const recurring=[['Alquiler',632326,'Vivienda'],['Expensas + cochera',450000,'Vivienda'],['Servicios',35000,'Vivienda'],['Internet',20000,'Servicios'],['Cuota del auto',400000,'Auto'],['Seguro del auto',125000,'Auto'],['Combustible',160000,'Auto'],['Obra social',250000,'Salud'],['Monotributo',130000,'Impuestos'],['Contador AR',100000,'Impuestos'],['Supermercado',400000,'Alimentación'],['Celular',19000,'Servicios'],['Gimnasio',45000,'Deporte'],['Meli+',23000,'Suscripciones'],['Patín',35000,'Deporte'],['Salidas',100000,'Ocio']] as const;
 export default function Home(){
  const [tab,setTab]=useState('Resumen'); const [transactions,setTransactions]=useState(initialTx); const [showAdd,setShowAdd]=useState(false); const [mobile,setMobile]=useState(false); const [filter,setFilter]=useState('Todos');
- const [user,setUser]=useState<User|null>(null); const [authLoading,setAuthLoading]=useState(true); const [email,setEmail]=useState(''); const [authMessage,setAuthMessage]=useState(''); const [saving,setSaving]=useState(false); const [dataLoading,setDataLoading]=useState(false);
+ const [user,setUser]=useState<User|null>(null); const [authLoading,setAuthLoading]=useState(true); const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [confirmPassword,setConfirmPassword]=useState(''); const [authMode,setAuthMode]=useState<'login'|'forgot'|'set-password'>('login'); const [authMessage,setAuthMessage]=useState(''); const [authBusy,setAuthBusy]=useState(false); const [saving,setSaving]=useState(false); const [dataLoading,setDataLoading]=useState(false);
  const [form,setForm]=useState({title:'',amount:'',currency:'ARS' as Currency,kind:'expense' as Tx['kind'],category:'Otros',date:'2027-01-01',account:'Santander ARS'});
  useEffect(()=>{
   if(!supabase){setAuthLoading(false);return;}
   supabase.auth.getSession().then(({data})=>{setUser(data.session?.user??null);setAuthLoading(false);});
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{setUser(session?.user??null);setAuthLoading(false);});
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{setUser(session?.user??null);if(event==='PASSWORD_RECOVERY'){setAuthMode('set-password');setAuthMessage('Elegí una contraseña nueva para tu cuenta.');}setAuthLoading(false);});
   return ()=>subscription.unsubscribe();
  },[]);
  async function loadTransactions(){
@@ -29,10 +29,25 @@ export default function Home(){
  useEffect(()=>{if(user)loadTransactions();else setTransactions([]);},[user]);
  async function requestLogin(){
   if(!supabase){setAuthMessage('Faltan las variables de entorno de Supabase en Vercel.');return;}
-  if(!email.trim()){setAuthMessage('Ingresá tu correo electrónico.');return;}
-  setAuthMessage('Enviando enlace de acceso…');
-  const {error}=await supabase.auth.signInWithOtp({email:email.trim(),options:{emailRedirectTo:window.location.origin}});
-  setAuthMessage(error?error.message:'Te enviamos un enlace de acceso. Revisá tu correo para iniciar sesión.');
+  if(!email.trim()||!password){setAuthMessage('Ingresá tu correo y contraseña.');return;}
+  setAuthBusy(true);setAuthMessage('Verificando tus datos…');
+  const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});
+  setAuthMessage(error?'No se pudo iniciar sesión. Revisá el correo y la contraseña.':'');setAuthBusy(false);
+ }
+ async function requestPasswordReset(){
+  if(!supabase){setAuthMessage('No se pudo conectar con Supabase.');return;}
+  if(!email.trim()){setAuthMessage('Ingresá tu correo electrónico para recibir el enlace de recuperación.');return;}
+  setAuthBusy(true);const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:window.location.origin});
+  setAuthMessage(error?error.message:'Si existe una cuenta para ese correo, recibirás un enlace para crear una contraseña nueva.');setAuthBusy(false);
+ }
+ async function saveNewPassword(){
+  if(!supabase)return;
+  if(password.length<10){setAuthMessage('Usá una contraseña de al menos 10 caracteres.');return;}
+  if(password!==confirmPassword){setAuthMessage('Las contraseñas no coinciden.');return;}
+  setAuthBusy(true);const {error}=await supabase.auth.updateUser({password});
+  setAuthMessage(error?error.message:'Contraseña actualizada. Ya podés ingresar con tu correo y contraseña.');
+  if(!error){setAuthMode('login');setPassword('');setConfirmPassword('');}
+  setAuthBusy(false);
  }
  async function logout(){if(supabase)await supabase.auth.signOut();setTransactions([]);}
 
@@ -41,7 +56,7 @@ export default function Home(){
  const visible=useMemo(()=>transactions.filter(t=>filter==='Todos'||t.kind===filter),[transactions,filter]);
  async function add(){if(!form.title||!form.amount||!user||!supabase)return;setSaving(true);const {error}=await supabase.from('transactions').insert({user_id:user.id,description:form.title,kind:form.kind,amount:Number(form.amount),currency:form.currency,transaction_date:form.date,status:'posted',notes:JSON.stringify({account:form.account,category:form.category}),account_id:null,category_id:null});if(error){setAuthMessage('No se pudo guardar el movimiento: '+error.message);}else{await loadTransactions();setShowAdd(false);setForm({...form,title:'',amount:''});setTab('Movimientos');}setSaving(false);}
  if(authLoading)return <main className="authShell"><div className="authCard"><div className="brandmark authMark"><Activity size={22}/></div><h1>Cashflow 360</h1><p>Verificando tu sesión segura…</p></div></main>;
- if(!user)return <main className="authShell"><div className="authCard"><div className="brandmark authMark"><Activity size={22}/></div><div className="eyebrow">PERSONAL FINANCE</div><h1>Cashflow 360</h1><p>Ingresá con tu correo para acceder a tus finanzas.</p><label>Correo electrónico<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu@email.com" autoComplete="email"/></label><button className="primary wide" onClick={requestLogin}>Enviar enlace de acceso</button>{authMessage&&<p className="authMessage">{authMessage}</p>}<small>Acceso privado. Tus datos se protegen mediante políticas RLS de Supabase.</small></div></main>;
+ if(!user||authMode==='set-password')return <main className="authShell"><div className="authCard"><div className="brandmark authMark"><Activity size={22}/></div><div className="eyebrow">PERSONAL FINANCE</div><h1>Cashflow 360</h1>{authMode==='set-password'?<><p>Configurá una contraseña para tu cuenta.</p><label>Nueva contraseña<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Al menos 10 caracteres" autoComplete="new-password"/></label><label>Repetir contraseña<input type="password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} placeholder="Repetí tu contraseña" autoComplete="new-password"/></label><button className="primary wide" onClick={saveNewPassword} disabled={authBusy}>{authBusy?'Guardando…':'Guardar contraseña'}</button></>:authMode==='forgot'?<><p>Te enviaremos un enlace para crear una contraseña nueva.</p><label>Correo electrónico<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu@email.com" autoComplete="email"/></label><button className="primary wide" onClick={requestPasswordReset} disabled={authBusy}>{authBusy?'Enviando…':'Enviar enlace de recuperación'}</button><button className="authLink" onClick={()=>{setAuthMode('login');setAuthMessage('');}}>Volver al inicio de sesión</button></>:<><p>Ingresá con tu correo y contraseña para acceder a tus finanzas.</p><label>Correo electrónico<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu@email.com" autoComplete="email"/></label><label>Contraseña<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Tu contraseña" autoComplete="current-password" onKeyDown={e=>{if(e.key==='Enter')requestLogin();}}/></label><button className="primary wide" onClick={requestLogin} disabled={authBusy}>{authBusy?'Ingresando…':'Iniciar sesión'}</button><button className="authLink" onClick={()=>{setAuthMode('forgot');setAuthMessage('');}}>¿Olvidaste tu contraseña?</button></>}{authMessage&&<p className="authMessage">{authMessage}</p>}<small>Acceso privado. Tus datos se protegen mediante políticas RLS de Supabase.</small></div></main>;
  return <main className="shell">
   <aside className={`sidebar ${mobile?'open':''}`}><div className="brand"><div className="brandmark"><Activity size={21}/></div><div><b>cashflow<span>360</span></b><small>PERSONAL FINANCE</small></div><button className="closemobile" onClick={()=>setMobile(false)}><X size={18}/></button></div><div className="workspace"><span className="avatar">LS</span><div><b>Mis finanzas</b><small>Espacio personal</small></div><span className="dot"/></div><div className="navlabel">MENÚ PRINCIPAL</div><nav>{nav.map(([label,Icon])=><button key={label} className={tab===label?'active':''} onClick={()=>{setTab(label);setMobile(false)}}><Icon size={18}/>{label}{label==='Tarjetas'&&<span className="navcount">5</span>}</button>)}</nav><div className="sidebarbottom"><div className="sync"><span className="pulse"/>Conectado a Supabase<small>{user.email}</small></div><div className="profile"><div className="avatar">LS</div><div><b>Cuenta personal</b><small>Argentina · Brasil</small></div><button className="logoutMini" onClick={logout} title="Cerrar sesión">Salir</button></div></div></aside>
   {mobile&&<div className="scrim" onClick={()=>setMobile(false)}/>}
