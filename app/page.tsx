@@ -15,9 +15,29 @@ export default function Home(){
  const [form,setForm]=useState({title:'',amount:'',currency:'ARS' as Currency,kind:'expense' as Tx['kind'],category:'Otros',date:'2027-01-01',account:'Santander ARS'});
  useEffect(()=>{
   if(!supabase){setAuthLoading(false);return;}
-  supabase.auth.getSession().then(({data})=>{setUser(data.session?.user??null);setAuthLoading(false);});
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{setUser(session?.user??null);if(event==='PASSWORD_RECOVERY'){setAuthMode('set-password');setAuthMessage('Elegí una contraseña nueva para tu cuenta.');}setAuthLoading(false);});
-  return ()=>subscription.unsubscribe();
+  let active=true;
+  // Register the listener before reading the current session so a recovery event
+  // from the URL cannot be missed during the initial render.
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+   if(!active)return;
+   setUser(session?.user??null);
+   if(event==='PASSWORD_RECOVERY'){
+    setAuthMode('set-password');
+    setAuthMessage('Elegí una contraseña nueva para tu cuenta.');
+   }
+   setAuthLoading(false);
+  });
+  supabase.auth.getSession().then(({data})=>{
+   if(active){setUser(data.session?.user??null);setAuthLoading(false);}
+  });
+  // Give a useful message when Supabase returns an expired/invalid email link.
+  const hash=window.location.hash;
+  if(hash.includes('error_code=otp_expired')||hash.includes('error=access_denied')){
+   setAuthMode('forgot');
+   setAuthMessage('El enlace de recuperación venció o ya fue utilizado. Solicitá uno nuevo para continuar.');
+   window.history.replaceState(null,'',window.location.pathname+window.location.search);
+  }
+  return ()=>{active=false;subscription.unsubscribe();};
  },[]);
  async function loadTransactions(){
   if(!supabase||!user)return; setDataLoading(true);
@@ -37,7 +57,7 @@ export default function Home(){
  async function requestPasswordReset(){
   if(!supabase){setAuthMessage('No se pudo conectar con Supabase.');return;}
   if(!email.trim()){setAuthMessage('Ingresá tu correo electrónico para recibir el enlace de recuperación.');return;}
-  setAuthBusy(true);const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:window.location.origin});
+  setAuthBusy(true);const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:'https://cashflow-skcj.vercel.app'});
   setAuthMessage(error?error.message:'Si existe una cuenta para ese correo, recibirás un enlace para crear una contraseña nueva.');setAuthBusy(false);
  }
  async function saveNewPassword(){
