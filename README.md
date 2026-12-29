@@ -1,38 +1,39 @@
-# Cashflow 360
+# Cashflow 360 — actualización consolidada
 
-Aplicación web personal multi-moneda (ARS, USD y BRL), construida con Next.js 15, Supabase y Vercel.
+Esta carpeta reemplaza los archivos de la versión anterior en el repositorio GitHub.
 
-## Estado de esta entrega
+## Actualización
 
-Esta versión agrega autenticación por enlace de correo (Supabase Auth) y persistencia real de movimientos en `public.transactions`. Los movimientos se leen y escriben usando la sesión del usuario; las políticas RLS existentes restringen los registros a `auth.uid() = user_id`.
+1. En GitHub, abrí `Lucasalva16/cashflow`.
+2. Subí y reemplazá el contenido de esta carpeta en la raíz del repositorio. Conservá la estructura de carpetas.
+3. No subas `.env` ni claves privadas. Las variables de Vercel existentes se mantienen.
+4. En Supabase → SQL Editor, ejecutá una sola vez `supabase/production.sql`.
+   - Este archivo supone que el esquema inicial `supabase/schema.sql` ya fue ejecutado en este proyecto.
+   - No vuelvas a ejecutar `schema.sql` ni `schema-v2.sql` sobre la base existente.
+   - Si aparece un error, detenete y compartí el mensaje; no repitas a ciegas.
+5. En GitHub, guardá los cambios en `main`. Vercel iniciará el deployment automáticamente.
+6. Cuando el deployment termine, probá login, cuentas, ingreso, gasto, transferencia y una compra de prueba con tarjeta.
 
-El resto de los módulos (presupuesto, cuentas, tarjetas, cotizaciones y dashboard agregado) conserva partes de la interfaz inicial y todavía requiere integración CRUD con Supabase. No considerar los indicadores estáticos como cálculos financieros en tiempo real hasta completar esa etapa.
+## Configuración de Vercel
 
-## Variables de entorno
+- Framework: Next.js
+- Root Directory: `./`
+- Build Command: default
+- Output Directory: vacío
+- Variables requeridas: `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 
-Configurar en Vercel y localmente:
+No agregues `service_role` al frontend ni al repositorio.
 
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` (publishable/anon key pública)
+## Pruebas locales
 
-Nunca usar ni exponer `service_role` en el navegador. No subir `.env.local` al repositorio.
+```bash
+npm install
+npm test
+npm run build
+```
 
-## Supabase
+El test de lógica financiera incluido pasa 6/6 casos en el entorno de preparación. El build completo debe confirmarse en Vercel porque en este entorno la instalación de dependencias agotó el tiempo disponible.
 
-Ejecutar `supabase/schema.sql` en el SQL Editor. El esquema crea `accounts`, `categories`, `transactions`, `recurring_items`, `cards`, `card_obligations` y `fx_quotes`, con RLS.
+## Importante
 
-En Supabase Authentication → URL Configuration, agregar la URL de producción de Vercel a **Site URL** y **Redirect URLs**. Habilitar el proveedor Email. El acceso usa un enlace de un solo uso enviado por correo.
-
-## Deploy
-
-Vercel debe detectar Next.js automáticamente. Root Directory: `./`; Build Command y Output Directory sin override.
-
-## Alcance de esta versión
-
-- Login por enlace de correo.
-- Cierre de sesión.
-- Lectura de los últimos 100 movimientos del usuario.
-- Alta persistente de movimientos en su moneda original.
-- RLS para aislar datos por usuario.
-
-Pendiente: CRUD de cuentas, categorías, presupuestos y tarjetas; cotizaciones MEP/BRL; carga inicial validada; dashboard con agregaciones reales; transferencias entre cuentas y tratamiento completo de pagos de tarjetas.
+La aplicación permite cotizaciones manuales; no automatiza la consulta del dólar MEP ni BRL/USD. Los días de cierre de tarjetas deben completarse antes de confiar en las fechas calculadas de las cuotas. El saldo de Deel debe cargarse cuando se conozca.
